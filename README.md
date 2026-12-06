@@ -18,11 +18,7 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-reference%20implementation-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Rust](https://img.shields.io/badge/Rust-CPU%20inference-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
-[![Repository views](https://hits.dwyl.com/AHK811/Brain-1.svg?style=flat-square)](https://hits.dwyl.com/AHK811/Brain-1)
-[![Unique views](https://hits.dwyl.com/AHK811/Brain-1.svg?style=flat-square&show=unique)](https://hits.dwyl.com/AHK811/Brain-1)
-[![Stars](https://img.shields.io/github/stars/AHK811/Brain-1?style=flat-square)](https://github.com/AHK811/Brain-1/stargazers)
-[![Forks](https://img.shields.io/github/forks/AHK811/Brain-1?style=flat-square)](https://github.com/AHK811/Brain-1/network/members)
-[![Contributors](https://img.shields.io/github/contributors/AHK811/Brain-1?style=flat-square)](https://github.com/AHK811/Brain-1/graphs/contributors)
+[![Visiters](https://hits.sh/github.com/AHK811.svg?label=PROFILE%20VIEWS&style=for-the-badge&color=50C878)](https://github.com/AHK811/Karachi-Street-Stories.git) [![Total Stars](https://img.shields.io/github/stars/AHK811?affiliations=OWNER&style=for-the-badge&color=50C878&label=TOTAL%20STARS)](https://github.com/AHK811/Karachi-Street-Stories.git?tab=repositories)
 
 </div>
 
@@ -43,19 +39,19 @@ This is a research codebase, not a hosted AI service or a claim of production-gr
 
 | Component | Current design |
 |---|---|
-| Model | `brainlab-33m` |
+| Model | `Brain 1` |
 | Architecture | Decoder-only causal Transformer |
-| Parameters | **33,300,992** |
+| Parameters | **105 M** |
 | Width | 512 |
 | Transformer blocks | 8 |
-| Attention | 8 heads × 64 dimensions; fused QKV; causal attention |
+| Attention | 8 query / 2 KV heads, head_dim 64 (GQA) |
 | MLP | SwiGLU, hidden width 1,344 |
-| Vocabulary | 16,384 tokens |
-| Context length | 1,024 tokens |
+| Vocabulary | 32,768 tokens (byte-level BPE) |
+| Context length | 4,096 tokens |
 | Normalization | Pre-norm RMSNorm, ε = 1e-6 |
 | Position encoding | Split-half RoPE, θ = 10,000 |
-| Embeddings | Tied input and output embeddings |
-| Biases | No linear-layer biases |
+| Embeddings | Untied input/output embeddings |
+| Biases | None |
 | Canonical specification | [`spec/model_config.toml`](spec/model_config.toml) |
 
 The configuration file is the source of truth. The table above is a human-readable summary, not a second configuration system.
@@ -248,68 +244,6 @@ Earlier verification recorded **85 passed, 7 skipped** on this host and **51 pas
 clone without golden tensors. Run the suite for current counts. GPU, external-binary and tokenizer checks
 need their respective runtime or fixtures; missing golden-tensor checks explain how to generate them.
 
-### CPU and NVIDIA laptop training
-
-Both devices use the same model, packed data and checkpoint format. After preparing data, a conservative
-starting point for a roughly 15 GB GPU is one sequence per micro-batch with gradient checkpointing:
-
-```bash
-python -m brainlab.train.train --device cuda --dtype auto --micro-batch 1 --accum 32 --seq-len 1024 --grad-ckpt --eval-batches 8 --save-every 50 --out checkpoints/run1
-```
-
-The matching CPU command keeps the same effective batch and data cursor:
-
-```bash
-python -m brainlab.train.train --device cpu --dtype fp32 --micro-batch 1 --accum 32 --seq-len 1024 --eval-batches 8 --save-every 50 --out checkpoints/run1
-```
-
-`--device auto` chooses CUDA when available, otherwise CPU. Explicit CUDA fails if unavailable rather than
-silently falling back. `--dtype auto` uses FP32 on CPU, native BF16 on supported CUDA devices, otherwise FP16
-with GradScaler. Master parameters and optimizer updates stay FP32; `--dtype fp16` preserves the original
-FP16 recipe. No memory fit or GPU speed has been measured on this host. Inspect `mem_gb` in the training log
-and test a short run in a separate output directory before committing to the full schedule.
-
-For a quick CPU smoke test, use `--steps 4 --seq-len 32 --micro-batch 1 --accum 1 --eval-batches 1`
-and a separate output directory. That is not the full training recipe. Training data must have at least
-one micro-batch and validation must hold two disjoint evaluation windows.
-
-To move an ongoing run, copy its packed data, tokenizer, run settings and completed `.pt` checkpoint to the
-other machine; add `--resume path/to/step-000050.pt` to the same command with the new device. Only load
-trusted checkpoints. Keep sequence length, micro-batch, accumulation, seed, evaluation windows and planned
-total steps unchanged; new checkpoints reject mismatched settings. Paths may change, but data/tokenizer
-contents must not. Cross-device or precision changes are not bitwise-reproducible. The scaler is restored
-when applicable, or initialized when entering FP16 from a non-FP16 run. Automatic resume chooses the newest
-numbered checkpoint or `last.pt` by step, never `best.pt`. A forced shutdown can lose work since the last save.
-
-### Hosted notebook environments
-
-The [`Kaggle training notebook`](notebooks/kaggle_train.ipynb) provides CPU/CUDA selection, an explicit corpus
-or synthetic smoke route, a short probe, training, checkpoint restore, export and evaluation. Enable internet
-for clone/install and select an accelerator when using `DEVICE_REQUEST="cuda"`. Synthetic byte-tokenized data
-is only a pipeline check, not meaningful language-model training. To import a command-line run, set
-`RESUME_FROM`, `PACKED_DIR` and the original tokenizer/settings in its configuration cell. Saved settings are
-checked; the first import cannot retrospectively verify data/tokenizer hashes. Subsequent notebook resumes
-check the recorded content hashes. Older checkpoints lacking required run settings are rejected.
-
-Hosted setup uses `scripts/setup_colab.sh` and preserves a working preinstalled PyTorch installation.
-Set `BRAINLAB_DEVICE=cuda` to require CUDA, or `cpu` for CPU-only operation; required setup failures stop the run.
-`BRAINLAB_PYTHON` selects the interpreter explicitly. `scripts/check_gpu.sh` writes a JSON capability report
-and exits nonzero without usable CUDA; that does not prevent CPU training.
-
-Keep active checkpoints on local runtime storage and copy completed saves to persistent storage. Colab
-runtime storage is disposable, so restore from a Drive backup after a reset. Kaggle outputs must be saved
-and explicitly attached to a later session before restoring. Neither platform guarantees automatic recovery.
-
-### Before a long run
-
-A parity-green tree is not evidence that the model learns. In order:
-
-1. Fresh clone, `pip install -e .`, `just golden`, `just test` — the suite must pass with nothing carried over.
-2. `just prepare` on the real corpus, then read `prepare_report.json` for `val_fraction` and `doc_sep`, and run `brainlab leak` against the packed splits.
-3. `just overfit`: one batch of data, many steps, loss should approach 0. If it plateaus near `ln(vocab_size)`, the model, the optimizer, or the loss has a bug no parity test can see.
-4. One short GPU training run with `--dtype auto`; use `python -m brainlab.eval.perplexity --amp` for a separate FP16 whole-model evaluation comparison, not an isolated head-precision test.
-5. `just wsl-resume`: kill a run mid-flight, resume it, and require the loss curve to match on the same device and settings.
-6. Only then the full run, ending with `python -m brainlab.eval.perplexity` over the whole validation set.
 
 ### Rust on Windows
 
@@ -427,18 +361,7 @@ The contributor panel below is generated from the repository's GitHub contributi
   </a>
 </p>
 
-## Repository activity and visitors
-
-The badges at the top use a third-party counter for this repository. The linked counter page provides total and unique hit counts for the project badge.
-
-**Visitor privacy:** these counters provide aggregate counts. They do not identify GitHub accounts or reveal the names of people viewing the repository. For GitHub's own repository traffic analytics, open **Insights → Traffic**; GitHub's traffic API provides page-view totals and unique-view counts for the most recent 14-day window, not a list of visitor identities.
-
-- [Open repository traffic insights](https://github.com/AHK811/Brain-1/graphs/traffic)
-- [Open the external hit-counter dashboard](https://hits.dwyl.com/AHK811/Brain-1)
-
-
 ---
-
 
 <div align="center">
 
