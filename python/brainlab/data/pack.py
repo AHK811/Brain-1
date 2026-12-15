@@ -58,6 +58,7 @@ def write_shards(
     cfg: PackConfig,
     source_files: Sequence[str] = (),
     start_index: int = 0,
+    metadata: dict[str, object] | None = None,
 ) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -75,6 +76,8 @@ def write_shards(
             "source_files": list(source_files),
             "sha256": _sha256(bin_path),
         }
+        if metadata is not None:
+            manifest["metadata"] = metadata
         (out_dir / f"{index:06d}.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
         written.append(bin_path)
     return written
