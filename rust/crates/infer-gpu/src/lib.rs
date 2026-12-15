@@ -18,7 +18,7 @@ pub struct RuntimeOptions {
     pub allow_cpu_fallback: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct RuntimeConfig {
     #[serde(default)]
     pub runtime: RuntimeOptions,
@@ -41,14 +41,6 @@ impl Default for RuntimeOptions {
             cuda_device: 0,
             precision: default_precision(),
             allow_cpu_fallback: true,
-        }
-    }
-}
-
-impl Default for RuntimeConfig {
-    fn default() -> Self {
-        Self {
-            runtime: RuntimeOptions::default(),
         }
     }
 }
@@ -242,7 +234,6 @@ impl AcceleratorEngine {
         let up = self.linear(input, self.tensor(&format!("{prefix}mlp_up.weight"))?)?;
         let hidden = gate.silu()?.broadcast_mul(&up)?;
         self.linear(&hidden, self.tensor(&format!("{prefix}mlp_down.weight"))?)
-            .map_err(Into::into)
     }
 
     fn feed_forward(&self, input: &Tensor, layer: usize) -> Result<Tensor> {

@@ -334,6 +334,8 @@ python -m pip install -e ".[data]"
 hf auth login
 ```
 
+Replace `YOUR_CHOSEN_SPDX_LICENSE` with the license actually selected for the model weights; the repository's source-code license does not automatically license trained model artifacts.
+
 Build and verify a local model bundle:
 
 ```bash
@@ -341,7 +343,7 @@ brainlab distribute package \
   --checkpoint checkpoints/final.safetensors \
   --tokenizer-dir data/tokenizer \
   --out dist/brainlab-moe-105m \
-  --license apache-2.0
+  --license YOUR_CHOSEN_SPDX_LICENSE
 
 brainlab distribute verify --bundle dist/brainlab-moe-105m
 ```
