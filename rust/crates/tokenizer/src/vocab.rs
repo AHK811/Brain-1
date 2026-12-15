@@ -3,6 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+
 pub const BYTE_TOKENS: usize = 256;
 pub const MAGIC: [u8; 4] = *b"BLTK";
 pub const FORMAT_VERSION: u16 = 2;
