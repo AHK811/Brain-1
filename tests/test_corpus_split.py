@@ -139,3 +139,4 @@ def test_smoke_mode_is_recorded_in_prepared_shards(tmp_path: Path) -> None:
     )
     assert manifest["metadata"]["training_mode"] == "synthetic_smoke"
 
+
