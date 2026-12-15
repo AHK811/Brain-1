@@ -39,7 +39,10 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let runtime = RuntimeConfig::load(&args.config)
         .with_context(|| "read rust/config/device.toml or pass --config PATH")?;
-    let requested = args.device.as_deref().unwrap_or(runtime.runtime.backend.as_str());
+    let requested = args
+        .device
+        .as_deref()
+        .unwrap_or(runtime.runtime.backend.as_str());
     let (device, device_name) = resolve_device(
         requested,
         runtime.runtime.cuda_device,
@@ -59,7 +62,10 @@ fn main() -> Result<()> {
 
     let mut ids = tokenizer.encode_ids(&args.prompt);
     ensure!(!ids.is_empty(), "prompt must encode to at least one token");
-    let eos_id = tokenizer.vocab().special_id("<eos>").context("tokenizer has no <eos> id")?;
+    let eos_id = tokenizer
+        .vocab()
+        .special_id("<eos>")
+        .context("tokenizer has no <eos> id")?;
     let sampler = Sampler {
         temperature: args.temperature,
         top_k: args.top_k,

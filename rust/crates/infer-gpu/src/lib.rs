@@ -24,9 +24,15 @@ pub struct RuntimeConfig {
     pub runtime: RuntimeOptions,
 }
 
-fn default_backend() -> String { "auto".to_string() }
-fn default_precision() -> String { "fp32".to_string() }
-fn default_allow_cpu_fallback() -> bool { true }
+fn default_backend() -> String {
+    "auto".to_string()
+}
+fn default_precision() -> String {
+    "fp32".to_string()
+}
+fn default_allow_cpu_fallback() -> bool {
+    true
+}
 
 impl Default for RuntimeOptions {
     fn default() -> Self {
@@ -40,7 +46,11 @@ impl Default for RuntimeOptions {
 }
 
 impl Default for RuntimeConfig {
-    fn default() -> Self { Self { runtime: RuntimeOptions::default() } }
+    fn default() -> Self {
+        Self {
+            runtime: RuntimeOptions::default(),
+        }
+    }
 }
 
 impl RuntimeConfig {
@@ -77,7 +87,8 @@ pub fn resolve_device(
             match Device::new_cuda(cuda_device) {
                 Ok(device) => return Ok((device, format!("cuda:{cuda_device}"))),
                 Err(error) if !allow_cpu_fallback => {
-                    return Err(error).context("CUDA initialization failed and CPU fallback is disabled");
+                    return Err(error)
+                        .context("CUDA initialization failed and CPU fallback is disabled");
                 }
                 Err(_) => {}
             }
@@ -130,14 +141,24 @@ impl AcceleratorEngine {
                 .with_context(|| format!("moving tensor {name} to accelerator"))?;
             tensors.insert(name, tensor);
         }
-        Ok(Self { spec: weights.spec.clone(), device, tensors })
+        Ok(Self {
+            spec: weights.spec.clone(),
+            device,
+            tensors,
+        })
     }
 
-    pub fn spec(&self) -> &ModelSpec { &self.spec }
-    pub fn device(&self) -> &Device { &self.device }
+    pub fn spec(&self) -> &ModelSpec {
+        &self.spec
+    }
+    pub fn device(&self) -> &Device {
+        &self.device
+    }
 
     fn tensor(&self, name: &str) -> Result<&Tensor> {
-        self.tensors.get(name).with_context(|| format!("checkpoint has no tensor {name}"))
+        self.tensors
+            .get(name)
+            .with_context(|| format!("checkpoint has no tensor {name}"))
     }
 
     fn linear(&self, input: &Tensor, weight: &Tensor) -> Result<Tensor> {
@@ -151,7 +172,8 @@ impl AcceleratorEngine {
             .sqrt()?
             .recip()?;
         let normalized = input.broadcast_mul(&denominator)?;
-        normalized.broadcast_mul(&weight.reshape((1, self.spec.d_model))?)
+        normalized
+            .broadcast_mul(&weight.reshape((1, self.spec.d_model))?)
             .map_err(Into::into)
     }
 
@@ -172,22 +194,32 @@ impl AcceleratorEngine {
         let sin = Tensor::from_vec(sine, shape, &self.device)?;
         let first = input.narrow(3, 0, half)?;
         let second = input.narrow(3, half, half)?;
-        let first_rotated = first.broadcast_mul(&cos)?
+        let first_rotated = first
+            .broadcast_mul(&cos)?
             .broadcast_sub(&second.broadcast_mul(&sin)?)?;
-        let second_rotated = second.broadcast_mul(&cos)?
+        let second_rotated = second
+            .broadcast_mul(&cos)?
             .broadcast_add(&first.broadcast_mul(&sin)?)?;
         Tensor::cat(&[&first_rotated, &second_rotated], 3).map_err(Into::into)
     }
 
-    fn causal_attention(&self, query: &Tensor, key: &Tensor, value: &Tensor, sequence: usize) -> Result<Tensor> {
+    fn causal_attention(
+        &self,
+        query: &Tensor,
+        key: &Tensor,
+        value: &Tensor,
+        sequence: usize,
+    ) -> Result<Tensor> {
         let heads = self.spec.n_heads;
         let kv_heads = self.spec.n_kv_heads;
         let group_size = heads / kv_heads;
         let head_dim = self.spec.head_dim;
-        let key = key.reshape((1, kv_heads, 1, sequence, head_dim))?
+        let key = key
+            .reshape((1, kv_heads, 1, sequence, head_dim))?
             .broadcast_as((1, kv_heads, group_size, sequence, head_dim))?
             .reshape((1, heads, sequence, head_dim))?;
-        let value = value.reshape((1, kv_heads, 1, sequence, head_dim))?
+        let value = value
+            .reshape((1, kv_heads, 1, sequence, head_dim))?
             .broadcast_as((1, kv_heads, group_size, sequence, head_dim))?
             .reshape((1, heads, sequence, head_dim))?;
 
@@ -198,7 +230,8 @@ impl AcceleratorEngine {
             }
         }
         let mask = Tensor::from_vec(mask, (1, 1, sequence, sequence), &self.device)?;
-        let scores = query.matmul(&key.transpose(2, 3)?)?
+        let scores = query
+            .matmul(&key.transpose(2, 3)?)?
             .affine(self.spec.attn_scale() as f64, 0.0)?
             .broadcast_add(&mask)?;
         softmax(&scores, 3)?.matmul(&value).map_err(Into::into)
@@ -307,10 +340,7 @@ impl AcceleratorEngine {
             )?;
             hidden = hidden.broadcast_add(&attention_update)?;
 
-            let normalized = self.rmsnorm(
-                &hidden,
-                self.tensor(&(prefix + "mlp_norm.weight"))?,
-            )?;
+            let normalized = self.rmsnorm(&hidden, self.tensor(&(prefix + "mlp_norm.weight"))?)?;
             let feed_forward = self.feed_forward(&normalized, layer)?;
             hidden = hidden.broadcast_add(&feed_forward)?;
         }
@@ -321,11 +351,14 @@ impl AcceleratorEngine {
         } else {
             normalized
         };
-        let logits = self.linear(&normalized, self.tensor(if self.spec.tie_embeddings {
-            "token_emb.weight"
-        } else {
-            "lm_head.weight"
-        })?)?;
+        let logits = self.linear(
+            &normalized,
+            self.tensor(if self.spec.tie_embeddings {
+                "token_emb.weight"
+            } else {
+                "lm_head.weight"
+            })?,
+        )?;
         logits.to_vec2::<f32>().map_err(Into::into)
     }
 
@@ -338,7 +371,9 @@ impl AcceleratorEngine {
     /// This initial version recomputes context for each generated token; it has no device KV cache.
     pub fn forward_last(&self, ids: &[u32]) -> Result<Vec<f32>> {
         let rows = self.forward_inner(ids, true)?;
-        rows.into_iter().next().context("accelerator returned no final logits row")
+        rows.into_iter()
+            .next()
+            .context("accelerator returned no final logits row")
     }
 }
 

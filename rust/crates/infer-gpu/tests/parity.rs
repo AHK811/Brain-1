@@ -20,9 +20,16 @@ fn candle_cpu_forward_matches_rust_reference_for_one_token() -> Result<()> {
     let golden = GoldenSet::open(&root)?;
     let record = golden.record("forward_fp32_1x512")?;
     let arrays = golden.load(record)?;
-    let ids = arrays.get("ids").expect("forward workload has ids")
-        .data.first().copied().expect("forward workload contains tokens") as u32;
-    let expected = &arrays.get(&record.output).expect("forward workload has reference logits")
+    let ids = arrays
+        .get("ids")
+        .expect("forward workload has ids")
+        .data
+        .first()
+        .copied()
+        .expect("forward workload contains tokens") as u32;
+    let expected = &arrays
+        .get(&record.output)
+        .expect("forward workload has reference logits")
         .data[..golden.index.spec.vocab_size];
 
     let weights = Weights::load(golden.model_path()?)?;
@@ -37,7 +44,10 @@ fn candle_cpu_forward_matches_rust_reference_for_one_token() -> Result<()> {
     for ((got, cpu), expected) in actual.iter().zip(&reference_logits).zip(expected) {
         worst = worst.max((got - cpu).abs()).max((got - expected).abs());
     }
-    assert!(worst <= 5.0e-3, "Candle CPU implementation diverged: max_abs={worst}");
+    assert!(
+        worst <= 5.0e-3,
+        "Candle CPU implementation diverged: max_abs={worst}"
+    );
     Ok(())
 }
 
@@ -45,8 +55,8 @@ fn candle_cpu_forward_matches_rust_reference_for_one_token() -> Result<()> {
 fn automatic_runtime_resolves_to_cpu_without_cuda_feature() {
     #[cfg(not(feature = "cuda"))]
     {
-        let (device, name) = brainlab_infer_gpu::resolve_device("auto", 0, true)
-            .expect("CPU fallback");
+        let (device, name) =
+            brainlab_infer_gpu::resolve_device("auto", 0, true).expect("CPU fallback");
         assert!(matches!(device, Device::Cpu));
         assert!(name.contains("cpu"));
     }
