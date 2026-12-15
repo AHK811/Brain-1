@@ -168,3 +168,4 @@ def validate_resume_config(saved: Mapping[str, Any], requested: Mapping[str, Any
             raise SystemExit(f"resume checkpoint lacks {key} provenance; use --init-from for a new run")
         if key in saved and saved[key] != value:
             raise SystemExit(f"resume {key}={saved[key]} differs from requested {value}; keep the original run settings")
+

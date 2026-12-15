@@ -7,6 +7,7 @@ import pytest
 from brainlab.distribute import _write_manifest, verify_bundle
 
 
+
 def test_bundle_manifest_verifies_all_artifacts(tmp_path):
     (tmp_path / "model.safetensors").write_bytes(b"test-weights")
     (tmp_path / "tokenizer").mkdir()
