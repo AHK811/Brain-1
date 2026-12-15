@@ -218,8 +218,11 @@ def train(argv: Sequence[str] | None = None) -> int:
     val_shards = TokenShards(args.val_dir, seq_len)
     objective = ObjectiveConfig.from_config(dict(raw.get("objective", {})))
     tokenizer = Tokenizer.load(args.tokenizer_dir) if args.tokenizer_dir is not None else None
-    if tokenizer is not None and tokenizer.vocab_size > spec.vocab_size:
-        raise SystemExit(f"tokenizer has {tokenizer.vocab_size} tokens but the model head has {spec.vocab_size}")
+    if tokenizer is not None and tokenizer.vocab_size != spec.vocab_size:
+        raise SystemExit(
+            f"tokenizer vocab {tokenizer.vocab_size} != model vocab_size {spec.vocab_size}; "
+            "training requires the exact tokenizer vocabulary used by the model"
+        )
     train_view = ObjectiveShards(train_shards, objective, tokenizer)
     val_view = ObjectiveShards(val_shards, objective, tokenizer)
     if len(train_view) < micro_batch:
