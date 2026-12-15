@@ -5,6 +5,7 @@ use brainlab_infer_gpu::AcceleratorEngine;
 use candle_core::Device;
 use std::path::PathBuf;
 
+
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/golden")
 }
