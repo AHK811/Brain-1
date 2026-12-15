@@ -89,9 +89,11 @@ def test_prepare_accepts_a_tokenizer_trained_only_on_train_files(tmp_path: Path)
     assert report["doc_sep"] == "line"
     assert report["val_documents"] == 2 and report["train_documents"] == 2
 
-def test_model_tokenizer_vocabulary_must_match_exactly() -> None:
+def test_model_tokenizer_vocabulary_must_match_exactly_outside_smoke_runs() -> None:
     with pytest.raises(SystemExit, match=r"tokenizer vocab 258 != model vocab_size 32768"):
         validate_tokenizer(byte_tokenizer(), 32768)
+    smoke_meta = validate_tokenizer(byte_tokenizer(), 32768, allow_smaller_for_smoke=True)
+    assert smoke_meta["vocab_size"] == 258
 
 
 def test_rust_encoder_never_uses_an_unverified_global_tokenizer(monkeypatch) -> None:
@@ -126,4 +128,14 @@ def test_prepare_replaces_old_shards_and_records_tokenizer_provenance(tmp_path: 
     manifest = json.loads(train_manifests[0].read_text(encoding="utf-8"))
     assert manifest["metadata"]["data_format"] == "pretraining"
     assert manifest["metadata"]["tokenizer"]["vocab_size"] == tokenizer.vocab_size
+
+def test_smoke_mode_is_recorded_in_prepared_shards(tmp_path: Path) -> None:
+    tokenizer = byte_tokenizer()
+    cfg = PackConfig(seq_len=4, shard_tokens=8, eos_id=tokenizer.eos_id)
+    corpus = [(f"file-{i}.txt", "synthetic smoke sample " * 4) for i in range(4)]
+    prepare(corpus, tokenizer, tmp_path / "packed", cfg, 0.5, engine="python", smoke_mode=True)
+    manifest = json.loads(
+        next((tmp_path / "packed" / "train").glob("*.json")).read_text(encoding="utf-8")
+    )
+    assert manifest["metadata"]["training_mode"] == "synthetic_smoke"
 
