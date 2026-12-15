@@ -73,3 +73,4 @@ def test_explicit_cuda_request_is_not_silently_run_on_cpu(tmp_path) -> None:
 
     with pytest.raises(SystemExit, match="CUDA is unavailable"):
         main(["--model", str(tmp_path / "unused.safetensors"), "--tokenizer-dir", str(tmp_path), "--device", "cuda"])
+
