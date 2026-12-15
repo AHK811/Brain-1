@@ -6,6 +6,7 @@ use brainlab_tokenizer::Tokenizer;
 use clap::Parser;
 use std::path::PathBuf;
 
+
 #[derive(Debug, Parser)]
 #[command(
     name = "brainlab-gpu",
