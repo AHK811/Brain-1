@@ -71,6 +71,10 @@ def verify_bundle(bundle_dir: Path) -> dict[str, Any]:
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict) or not artifacts:
         raise ValueError("manifest.artifacts must be a non-empty object")
+    for relative in artifacts:
+        candidate = PurePosixPath(relative)
+        if candidate.is_absolute() or ".." in candidate.parts or not candidate.parts:
+            raise ValueError(f"unsafe artifact path in manifest: {relative!r}")
 
     # Hugging Face snapshot_download stores local bookkeeping under this path.
     # It is not part of the published model payload and is deliberately excluded.
