@@ -18,7 +18,7 @@ pub struct RuntimeOptions {
     pub allow_cpu_fallback: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct RuntimeConfig {
     #[serde(default)]
     pub runtime: RuntimeOptions,
@@ -41,14 +41,6 @@ impl Default for RuntimeOptions {
             cuda_device: 0,
             precision: default_precision(),
             allow_cpu_fallback: true,
-        }
-    }
-}
-
-impl Default for RuntimeConfig {
-    fn default() -> Self {
-        Self {
-            runtime: RuntimeOptions::default(),
         }
     }
 }
@@ -242,7 +234,6 @@ impl AcceleratorEngine {
         let up = self.linear(input, self.tensor(&format!("{prefix}mlp_up.weight"))?)?;
         let hidden = gate.silu()?.broadcast_mul(&up)?;
         self.linear(&hidden, self.tensor(&format!("{prefix}mlp_down.weight"))?)
-            .map_err(Into::into)
     }
 
     fn feed_forward(&self, input: &Tensor, layer: usize) -> Result<Tensor> {
@@ -319,19 +310,23 @@ impl AcceleratorEngine {
             )?;
             let d_model = self.spec.d_model;
             let kv_width = self.spec.kv_width();
-            let query = qkv.narrow(1, 0, d_model)?
+            let query = qkv
+                .narrow(1, 0, d_model)?
                 .reshape((1, sequence, self.spec.n_heads, self.spec.head_dim))?
                 .transpose(1, 2)?;
-            let key = qkv.narrow(1, d_model, kv_width)?
+            let key = qkv
+                .narrow(1, d_model, kv_width)?
                 .reshape((1, sequence, self.spec.n_kv_heads, self.spec.head_dim))?
                 .transpose(1, 2)?;
-            let value = qkv.narrow(1, d_model + kv_width, kv_width)?
+            let value = qkv
+                .narrow(1, d_model + kv_width, kv_width)?
                 .reshape((1, sequence, self.spec.n_kv_heads, self.spec.head_dim))?
                 .transpose(1, 2)?;
 
             let query = self.rotate_half(&query, sequence)?;
             let key = self.rotate_half(&key, sequence)?;
-            let attended = self.causal_attention(&query, &key, &value, sequence)?
+            let attended = self
+                .causal_attention(&query, &key, &value, sequence)?
                 .transpose(1, 2)?
                 .reshape((sequence, d_model))?;
             let attention_update = self.linear(
