@@ -26,7 +26,7 @@
 
 ## Overview
 
-**Brain-1** is an experimental language-model and systems-engineering project built around a 105-million-parameter, decoder-only Transformer.
+**Brain-1** is an experimental language-model and systems-engineering project built around a 104,882,688-parameter decoder-only Transformer with grouped-query attention and sparse top-2 expert routing.
 
 The project has two connected goals:
 
@@ -62,8 +62,8 @@ The configuration file is the source of truth. The table above is a human-readab
                          Token IDs
                              │
                              ▼
-                  Tied Token Embeddings
-                       [16,384 × 512]
+                Untied Token Embeddings
+                      [32,768 × 512]
                              │
                              ▼
                  ┌───────────────────────┐
@@ -71,19 +71,21 @@ The configuration file is the source of truth. The table above is a human-readab
                  │                       │
                  │  RMSNorm              │
                  │      │                │
-                 │      ▼                │
                  │  Fused QKV            │
                  │      │                │
-                 │  RoPE + Causal        │
-                 │  Self-Attention       │
+                 │  Split-half RoPE      │
                  │      │                │
-                 │  Output Projection    │
+                 │  GQA Attention        │
+                 │  8 query / 2 KV heads │
+                 │      │                │
+                 │  Attention Projection │
                  │      │                │
                  │  Residual Connection  │
                  │      │                │
                  │  RMSNorm              │
                  │      │                │
-                 │  SwiGLU MLP           │
+                 │  Sparse MoE           │
+                 │  4 experts / top-2    │
                  │      │                │
                  │  Residual Connection  │
                  └───────────┬───────────┘
@@ -92,7 +94,8 @@ The configuration file is the source of truth. The table above is a human-readab
                         Final RMSNorm
                              │
                              ▼
-                  Tied Language-Model Head
+                    Untied LM Head
+                    [512 × 32,768]
                              │
                              ▼
                        Next-token logits
@@ -104,10 +107,10 @@ The configuration file is the source of truth. The table above is a human-readab
 - **RoPE** provides position information through rotary transformations.
 - **SwiGLU** supplies a gated feed-forward block.
 - **Fused QKV** keeps the attention projection contract explicit across implementations.
-- **Tied embeddings** share the input embedding matrix with the output projection.
+- **Untied embeddings** keep the token input table and output projection weights separate.
 - **A single model specification** defines tensor shapes, architecture values, and interoperability contracts.
 
-The current model uses standard multi-head attention. Grouped-query attention, larger context windows, and alternative model scales are potential experiments—not features of the current specification.
+The current specification uses grouped-query attention (8 query heads and 2 KV heads) and a 4-expert sparse MoE feed-forward block with top-2 routing. These are features of the canonical model, not future experiments.
 
 ## What is implemented
 
@@ -118,12 +121,13 @@ The current model uses standard multi-head attention. Grouped-query attention, l
 | Tokenization | Byte-level BPE with Python reference and Rust implementation | Implemented; cross-language fixtures available |
 | Data packing | Packed `uint16` token shards with manifests | Implemented; corpus-specific validation remains important |
 | CPU inference | Rust inference engine, including cached decoding | Implemented; parity tests are recorded in the experiment log |
+| Rust tensor runtime | Candle inference engine with optional CUDA feature, GQA, RoPE, and sparse expert dispatch | Implemented; CPU parity test added; CUDA build/device validation pending |
 | Python bindings | Rust / PyO3 bindings | Available |
 | GPU kernels | CUDA and Triton operator kernels | Experimental; GPU measurements are pending |
 | Mojo kernels | Mojo kernel experiments and driver | Experimental |
 | Benchmark system | Shared workload definitions, reference tensors, parity checks, and timing harness | Implemented for the workloads currently defined |
 
-**Important distinction:** Rust contains a full CPU inference path. CUDA, Triton, and Mojo should currently be understood as kernel-level work, not as complete independent training stacks.
+**Important distinction:** Rust contains a full CPU inference path and a separate Candle tensor runtime. The latter can execute the model on CUDA when compiled with the optional feature; its first version is FP32, does not yet retain a device-side KV cache, and still needs real GPU validation. The pre-existing CUDA/Triton/Mojo folders remain operator-kernel experiments, not complete training stacks.
 
 ## Repository structure
 
@@ -137,7 +141,8 @@ Brain-1/
 │   └── datapack_format.md
 │
 ├── python/brainlab/            # PyTorch reference, training, data, export and evaluation
-├── rust/crates/                # Tokenizer, datapack, CPU inference and PyO3 bindings
+├── rust/crates/                # Tokenizer, datapack, CPU + Candle GPU inference and PyO3 bindings
+├── rust/config/device.toml     # Runtime backend, CUDA device, precision and fallback policy
 ├── triton_kernels/             # Triton operator kernels
 ├── cuda/                       # Hand-written CUDA kernels
 ├── mojo/                       # Mojo kernel experiments and driver
@@ -166,7 +171,7 @@ Brain-1/
 - NumPy and Safetensors
 - [`just`](https://github.com/casey/just) for the documented task commands
 - Rust toolchain for Rust components (the pinned toolchain is described in `rust-toolchain.toml`)
-- CUDA-capable hardware and the relevant toolchain for GPU-specific experiments
+- NVIDIA driver and CUDA toolkit with nvcc to build the optional Rust CUDA feature; CUDA hardware is required to execute it
 
 ### 1. Clone the repository
 
@@ -280,6 +285,91 @@ The checked-in configuration describes the current experiment recipe:
 | Gradient clipping | 1.0 |
 
 These values describe the configuration—not a verified training result. The repository does not currently publish a validated pretrained checkpoint. Before a full run, verify dataset acquisition, official train/validation split handling, tokenizer/model vocabulary agreement, shard freshness, and resume reproducibility. See the specification files and engineering notes before changing the pipeline.
+
+## Rust GPU inference
+
+The Rust tensor runtime is a separate crate named brainlab-infer-gpu. It uses
+Candle tensor operations and supports CPU execution by default; NVIDIA CUDA is
+an opt-in Cargo feature. Runtime selection is configured in
+rust/config/device.toml.
+
+CPU build (Candle CPU backend):
+
+```bash
+cargo run --release -p brainlab-infer-gpu --bin brainlab-gpu -- \
+  --model models/model.safetensors \
+  --tokenizer-dir models/tokenizer \
+  --prompt "Explain grouped-query attention."
+```
+
+CUDA build and execution (Linux/WSL2 with a compatible NVIDIA driver and CUDA
+toolkit):
+
+```bash
+cargo run --release -p brainlab-infer-gpu --features cuda --bin brainlab-gpu -- \
+  --device cuda:0 \
+  --model models/model.safetensors \
+  --tokenizer-dir models/tokenizer \
+  --prompt "Explain grouped-query attention."
+```
+
+CUDA is explicit. Selecting cuda on a binary built without that feature returns
+an actionable error; explicit CUDA selection never silently falls back to CPU.
+The auto backend may fall back according to rust/config/device.toml. This first
+implementation uses FP32 and recomputes the full context for each generated
+token; a persistent device KV cache, lower-precision inference, optimized
+attention kernels, and GPU hardware measurements remain follow-up work.
+
+## Model packaging and distribution
+
+The packager refuses a checkpoint whose embedded model specification does not
+match spec/model_config.toml, or a tokenizer with a different vocabulary. It
+emits model.safetensors, the canonical model config, all three BrainLab
+tokenizer files, a model card, and a SHA-256 manifest.
+
+Install Hub support:
+
+```bash
+python -m pip install -e ".[data]"
+hf auth login
+```
+
+Build and verify a local model bundle:
+
+```bash
+python -m brainlab distribute package \
+  --checkpoint checkpoints/final.safetensors \
+  --tokenizer-dir data/tokenizer \
+  --out dist/brainlab-moe-105m \
+  --license apache-2.0
+
+python -m brainlab distribute verify --bundle dist/brainlab-moe-105m
+```
+
+Upload to a Hugging Face model repository. Public upload requires a declared
+model license:
+
+```bash
+python -m brainlab distribute upload \
+  --bundle dist/brainlab-moe-105m \
+  --repo-id BraegnAI/brainlab-moe-105m
+```
+
+Download an immutable revision and verify the artifact hashes:
+
+```bash
+python -m brainlab distribute download \
+  --repo-id BraegnAI/brainlab-moe-105m \
+  --revision FULL_40_CHARACTER_HUB_COMMIT_SHA \
+  --out models/brainlab-moe-105m
+
+python -m brainlab distribute verify --bundle models/brainlab-moe-105m
+```
+
+The manifest detects missing, truncated, or modified files; the Hub commit SHA
+pins the repository revision. No pretrained checkpoint is published by this
+code change. A release should be created only after training, evaluation, and
+licensing are completed.
 
 ## Correctness before speed
 

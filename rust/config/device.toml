@@ -1,0 +1,8 @@
+# Runtime settings for the Rust tensor engine.
+# backend = "auto" tries CUDA when the binary is built with --features cuda.
+# Explicit "cuda" never silently falls back to CPU.
+[runtime]
+backend = "auto"
+cuda_device = 0
+precision = "fp32"
+allow_cpu_fallback = true
