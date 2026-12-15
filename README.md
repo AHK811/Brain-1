@@ -16,7 +16,7 @@
 [![Status](https://img.shields.io/badge/status-research%20%2F%20experimental-d97706?style=flat-square)](#project-status)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-reference%20implementation-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Rust](https://img.shields.io/badge/Rust-CPU%20inference-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Rust-CPU%20&%20GPU%20inference-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
 [![Visiters](https://hits.sh/github.com/AHK811.svg?label=PROFILE%20VIEWS&style=for-the-badge&color=50C878)](https://github.com/AHK811/Karachi-Street-Stories.git) [![Total Stars](https://img.shields.io/github/stars/AHK811?affiliations=OWNER&style=for-the-badge&color=50C878&label=TOTAL%20STARS)](https://github.com/AHK811/Karachi-Street-Stories.git?tab=repositories)
 
