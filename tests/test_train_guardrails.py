@@ -101,7 +101,6 @@ def test_training_allows_smaller_vocabulary_only_for_explicit_smoke_data() -> No
         "vocab_size": 258,
         "special_tokens": {},
     }
-    smoke["training_mode"] = "synthetic_smoke"
     train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": smoke, "training_mode": "synthetic_smoke"})])
     val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": smoke, "training_mode": "synthetic_smoke"})])
     validate_shard_tokenizers(train, val, 320, None)
