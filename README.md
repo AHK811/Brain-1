@@ -286,6 +286,92 @@ The checked-in configuration describes the current experiment recipe:
 
 These values describe the configuration—not a verified training result. The repository does not currently publish a validated pretrained checkpoint. Before a full run, verify dataset acquisition, official train/validation split handling, tokenizer/model vocabulary agreement, shard freshness, and resume reproducibility. See the specification files and engineering notes before changing the pipeline.
 
+## Kaggle GPU training
+
+The repository includes a hosted training workflow in
+[notebooks/kaggle_train.ipynb](notebooks/kaggle_train.ipynb). It is designed
+for a Kaggle notebook session with an NVIDIA GPU attached.
+
+### Start a Kaggle run
+
+1. Open the notebook in Kaggle and select **Settings → Accelerator → GPU**.
+2. Run the notebook from the first cell, in order.
+3. Confirm the hardware preflight reports a CUDA device, its compute
+   capability, and its available and total VRAM.
+4. Keep the configured-batch probe enabled. It tests the selected batch on the
+   actual runtime before the budgeted training stage.
+
+The notebook defaults to **DEVICE_REQUEST = "cuda"**. If CUDA is unavailable,
+the run stops; it does not quietly switch to CPU. For an intentional CPU
+smoke run, change this setting to **"cpu"**. **DTYPE = "auto"** selects BF16
+when the CUDA device supports it and FP16 otherwise. The configured batch is
+only a starting point, not a promise that a particular GPU will fit it. If
+the probe runs out of memory, reduce **MICRO_BATCH**, **SEQ_LEN**, or other
+memory-heavy settings, then use a new **RUN_NAME** for the changed experiment.
+
+### Choose data deliberately
+
+The notebook defaults to **DATA_MODE = "synthetic"** so the pipeline can be
+smoke-tested without downloading or silently selecting a corpus. Synthetic
+data and the fallback charlevel tokenizer are **not** valid evidence of
+language-model quality and must not be used for a public model release.
+
+For a real training run, set:
+
+- **DATA_MODE = "corpus"**.
+- **CORPUS_DIR** to an explicitly attached and prepared source corpus, or
+  **PACKED_DIR** to an existing packed train/validation shard directory.
+- **TOKENIZER_DIR** to the trained BrainLab BPE tokenizer that matches the
+  model vocabulary and, when reusing shards, the tokenizer used to create
+  those shards.
+
+Use the original train/validation split and verify that the source data is
+permitted for the intended use. The notebook checks shard/tokenizer
+compatibility and validation leakage; those checks do not establish that a
+corpus is representative or appropriately licensed.
+
+### Checkpoints and session continuity
+
+The default session budget is four hours, with checkpoints written at the
+configured save interval. A Kaggle session ending is not the same as a
+completed training schedule. The notebook reports the latest completed
+checkpoint and preserves run provenance and logs in the run directory.
+
+Kaggle working storage is not automatically restored in a new session. Save
+the run artifacts, prepared shards, and tokenizer as notebook outputs or in
+an explicitly managed Kaggle Dataset. In a later session, attach those
+artifacts and set **RESUME_FROM** to the trusted checkpoint and **PACKED_DIR**
+to the original packed data. Keep the same tokenizer and training contract:
+the notebook rejects incompatible changes to data, tokenizer, batching,
+sequence length, seed, or schedule. Device and precision may be changed for
+a compatible resume. Do not assume that an interrupted session created a
+new last checkpoint; use the checkpoint path the notebook actually reports.
+
+### Package and publish a model (optional)
+
+The final release cells are disabled by default. Enable
+**CREATE_MODEL_RELEASE = True** only after a real-corpus run with the matching
+trained BPE tokenizer has produced an export. The notebook packages the
+weights, canonical model configuration, tokenizer files, model card, and
+SHA-256 manifest, then runs the bundle verifier.
+
+Publishing is a separate opt-in:
+
+- Set **PUBLISH_TO_HF = True** and provide **HF_MODEL_REPO_ID**.
+- Add a Hugging Face write token in Kaggle Secrets under the name
+  **HF_TOKEN** (or change **HF_TOKEN_SECRET_NAME** to the secret's name).
+- Keep **MODEL_PRIVATE = True** unless public release is intentional.
+- For a public repository, choose and declare the actual model-weight license
+  with **MODEL_LICENSE_ID**. The source-code license does not automatically
+  apply to trained weights.
+
+The SHA-256 verifier checks bundle integrity; it does **not** certify model
+quality, training completion, dataset rights, or safety. Before publishing,
+inspect the checkpoint step, training logs, evaluation results, tokenizer,
+license, and the exact source revision. A short probe or synthetic run is not
+a publishable model evaluation. No pretrained checkpoint is implied by the
+notebook or by this packaging workflow.
+
 ## Rust GPU inference
 
 The Rust tensor runtime is a separate crate named brainlab-infer-gpu. It uses
