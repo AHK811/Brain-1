@@ -67,10 +67,10 @@ def test_training_rejects_packed_data_from_a_different_tokenizer() -> None:
     other = {"sha256": "b" * 64, "vocab_size": 320, "special_tokens": {}}
     train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": matching})])
     val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": matching})])
-    validate_shard_tokenizers(train, val, 320)
+    validate_shard_tokenizers(train, val, 320, matching)
     val.shards[0].metadata["tokenizer"] = other
     with pytest.raises(SystemExit, match="different tokenizers"):
-        validate_shard_tokenizers(train, val, 320)
+        validate_shard_tokenizers(train, val, 320, other)
 
 
 def test_training_rejects_packed_data_with_a_wrong_vocabulary_size() -> None:
@@ -78,7 +78,7 @@ def test_training_rejects_packed_data_with_a_wrong_vocabulary_size() -> None:
     train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
     val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
     with pytest.raises(SystemExit, match=r"packed tokenizer vocab 258 != model vocab_size 320"):
-        validate_shard_tokenizers(train, val, 320)
+        validate_shard_tokenizers(train, val, 320, recorded)
 
 
 def test_training_rejects_mixed_legacy_and_fingerprinted_shards() -> None:
@@ -86,5 +86,12 @@ def test_training_rejects_mixed_legacy_and_fingerprinted_shards() -> None:
     train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
     val = SimpleNamespace(shards=[SimpleNamespace(metadata={})])
     with pytest.raises(SystemExit, match="missing tokenizer provenance"):
-        validate_shard_tokenizers(train, val, 320)
+        validate_shard_tokenizers(train, val, 320, recorded)
+
+def test_provenance_aware_training_requires_the_tokenizer_files() -> None:
+    recorded = {"sha256": "a" * 64, "vocab_size": 320, "special_tokens": {}}
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    with pytest.raises(SystemExit, match="pass --tokenizer-dir DIR"):
+        validate_shard_tokenizers(train, val, 320, None)
 
