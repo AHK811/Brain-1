@@ -102,7 +102,12 @@ def git_state() -> str:
     return rev + ("+dirty" if dirty else "")
 
 
-def validate_shard_tokenizers(train_shards: TokenShards, val_shards: TokenShards, vocab_size: int) -> None:
+def validate_shard_tokenizers(
+    train_shards: TokenShards,
+    val_shards: TokenShards,
+    vocab_size: int,
+    tokenizer_meta: dict[str, object] | None,
+) -> None:
     """Validate tokenizer provenance when packed shards carry the new metadata contract."""
     entries = [shard.metadata.get("tokenizer") for shard in (*train_shards.shards, *val_shards.shards)]
     if not any(entry is not None for entry in entries):
@@ -119,6 +124,12 @@ def validate_shard_tokenizers(train_shards: TokenShards, val_shards: TokenShards
             f"packed tokenizer vocab {recorded_vocab} != model vocab_size {vocab_size}; "
             "prepare the dataset with the model's exact tokenizer"
         )
+    if tokenizer_meta is None:
+        raise SystemExit(
+            "these shards contain tokenizer provenance; pass --tokenizer-dir DIR so training can verify it"
+        )
+    if recorded != tokenizer_meta:
+        raise SystemExit("the supplied tokenizer does not match the tokenizer used to prepare these shards")
 
 
 def resume_cursor(batches_done: int, batches_per_epoch: int) -> tuple[int, int]:
@@ -235,9 +246,10 @@ def train(argv: Sequence[str] | None = None) -> int:
 
     train_shards = TokenShards(args.train_dir, seq_len)
     val_shards = TokenShards(args.val_dir, seq_len)
-    validate_shard_tokenizers(train_shards, val_shards, spec.vocab_size)
     objective = ObjectiveConfig.from_config(dict(raw.get("objective", {})))
     tokenizer = Tokenizer.load(args.tokenizer_dir) if args.tokenizer_dir is not None else None
+    tokenizer_meta = tokenizer_provenance(tokenizer) if tokenizer is not None else None
+    validate_shard_tokenizers(train_shards, val_shards, spec.vocab_size, tokenizer_meta)
     if tokenizer is not None and tokenizer.vocab_size != spec.vocab_size:
         raise SystemExit(
             f"tokenizer vocab {tokenizer.vocab_size} != model vocab_size {spec.vocab_size}; "
