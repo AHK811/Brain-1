@@ -178,7 +178,10 @@ pub fn attention_cache_gqa(
         heads > 0 && kv_heads > 0 && head_dim > 0,
         "attention dimensions must be positive"
     );
-    ensure!(heads.is_multiple_of(kv_heads), "query heads must be divisible by KV heads");
+    ensure!(
+        heads.is_multiple_of(kv_heads),
+        "query heads must be divisible by KV heads"
+    );
     let group = heads / kv_heads;
     let plane_stride = capacity * head_dim;
     ensure!(
