@@ -26,7 +26,7 @@
 
 ## Overview
 
-**Brain-1** is an experimental language-model and systems-engineering project built around a 33.3-million-parameter, decoder-only Transformer.
+**Brain-1** is an experimental language-model and systems-engineering project built around a 105-million-parameter, decoder-only Transformer.
 
 The project has two connected goals:
 
