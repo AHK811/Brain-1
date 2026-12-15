@@ -207,7 +207,7 @@ impl AcceleratorEngine {
     fn expert(&self, input: &Tensor, prefix: &str) -> Result<Tensor> {
         let gate = self.linear(input, self.tensor(&format!("{prefix}mlp_gate.weight"))?)?;
         let up = self.linear(input, self.tensor(&format!("{prefix}mlp_up.weight"))?)?;
-        let hidden = gate.silu()?.mul(&up)?;
+        let hidden = gate.silu()?.broadcast_mul(&up)?;
         self.linear(&hidden, self.tensor(&format!("{prefix}mlp_down.weight"))?)
             .map_err(Into::into)
     }
@@ -305,14 +305,14 @@ impl AcceleratorEngine {
                 &attended,
                 self.tensor(&(prefix.clone() + "attn_proj.weight"))?,
             )?;
-            hidden = hidden.add(&attention_update)?;
+            hidden = hidden.broadcast_add(&attention_update)?;
 
             let normalized = self.rmsnorm(
                 &hidden,
                 self.tensor(&(prefix + "mlp_norm.weight"))?,
             )?;
             let feed_forward = self.feed_forward(&normalized, layer)?;
-            hidden = hidden.add(&feed_forward)?;
+            hidden = hidden.broadcast_add(&feed_forward)?;
         }
 
         let normalized = self.rmsnorm(&hidden, self.tensor("final_norm.weight")?)?;

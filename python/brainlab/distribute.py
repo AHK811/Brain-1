@@ -74,13 +74,19 @@ def verify_bundle(bundle_dir: Path) -> dict[str, Any]:
 
     # Hugging Face snapshot_download stores local bookkeeping under this path.
     # It is not part of the published model payload and is deliberately excluded.
-    actual_files = {
-        path.relative_to(root).as_posix()
-        for path in root.rglob("*")
-        if path.is_file()
-        and path.name != MANIFEST_NAME
-        and ".cache" not in path.relative_to(root).parts
-    }
+    actual_files: set[str] = set()
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"bundle must not contain symlinks: {path}")
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if relative == MANIFEST_NAME:
+            continue
+        parts = PurePosixPath(relative).parts
+        if len(parts) >= 2 and parts[:2] == (".cache", "huggingface"):
+            continue
+        actual_files.add(relative)
     expected_files = set(artifacts)
     unlisted = sorted(actual_files - expected_files)
     missing = sorted(expected_files - actual_files)
@@ -152,6 +158,21 @@ def create_bundle(
     missing = [name for name in TOKENIZER_FILES if not (tokenizer_dir / name).is_file()]
     if missing:
         raise FileNotFoundError("tokenizer bundle is incomplete; missing " + ", ".join(missing))
+
+    text_tokenizer = Tokenizer.from_vocab_files(
+        tokenizer_dir / "vocab.json",
+        tokenizer_dir / "merges.txt",
+    )
+    if (
+        text_tokenizer.token_bytes != tokenizer.token_bytes
+        or text_tokenizer.merges != tokenizer.merges
+        or text_tokenizer.eos_id != tokenizer.eos_id
+        or text_tokenizer.pad_id != tokenizer.pad_id
+    ):
+        raise ValueError(
+            "tokenizer.bin does not match vocab.json and merges.txt; "
+            "rebuild the tokenizer artifacts before packaging"
+        )
 
     metadata = load_metadata(checkpoint)
     root = repo_root()

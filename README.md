@@ -296,7 +296,7 @@ rust/config/device.toml.
 CPU build (Candle CPU backend):
 
 ```bash
-cargo run --release -p brainlab-infer-gpu --bin brainlab-gpu -- \
+cargo --manifest-path rust/Cargo.toml run --release -p brainlab-infer-gpu --bin brainlab-gpu -- \
   --model models/model.safetensors \
   --tokenizer-dir models/tokenizer \
   --prompt "Explain grouped-query attention."
@@ -306,7 +306,7 @@ CUDA build and execution (Linux/WSL2 with a compatible NVIDIA driver and CUDA
 toolkit):
 
 ```bash
-cargo run --release -p brainlab-infer-gpu --features cuda --bin brainlab-gpu -- \
+cargo --manifest-path rust/Cargo.toml run --release -p brainlab-infer-gpu --features cuda --bin brainlab-gpu -- \
   --device cuda:0 \
   --model models/model.safetensors \
   --tokenizer-dir models/tokenizer \
@@ -337,20 +337,20 @@ hf auth login
 Build and verify a local model bundle:
 
 ```bash
-python -m brainlab distribute package \
+brainlab distribute package \
   --checkpoint checkpoints/final.safetensors \
   --tokenizer-dir data/tokenizer \
   --out dist/brainlab-moe-105m \
   --license apache-2.0
 
-python -m brainlab distribute verify --bundle dist/brainlab-moe-105m
+brainlab distribute verify --bundle dist/brainlab-moe-105m
 ```
 
 Upload to a Hugging Face model repository. Public upload requires a declared
 model license:
 
 ```bash
-python -m brainlab distribute upload \
+brainlab distribute upload \
   --bundle dist/brainlab-moe-105m \
   --repo-id BraegnAI/brainlab-moe-105m
 ```
@@ -358,12 +358,12 @@ python -m brainlab distribute upload \
 Download an immutable revision and verify the artifact hashes:
 
 ```bash
-python -m brainlab distribute download \
+brainlab distribute download \
   --repo-id BraegnAI/brainlab-moe-105m \
   --revision FULL_40_CHARACTER_HUB_COMMIT_SHA \
   --out models/brainlab-moe-105m
 
-python -m brainlab distribute verify --bundle models/brainlab-moe-105m
+brainlab distribute verify --bundle models/brainlab-moe-105m
 ```
 
 The manifest detects missing, truncated, or modified files; the Hub commit SHA
