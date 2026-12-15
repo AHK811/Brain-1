@@ -49,19 +49,38 @@ impl ModelSpec {
 
     fn checked_param_count(&self) -> Option<usize> {
         let d = self.d_model;
-        let qkv = self.n_heads.checked_add(self.n_kv_heads.checked_mul(2)?)?
+        let qkv = self
+            .n_heads
+            .checked_add(self.n_kv_heads.checked_mul(2)?)?
             .checked_mul(self.head_dim)?;
-        let embedding = self.vocab_size.checked_mul(d)?
+        let embedding = self
+            .vocab_size
+            .checked_mul(d)?
             .checked_mul(if self.tie_embeddings { 1 } else { 2 })?;
-        let experts = self.n_experts.checked_mul(3)?.checked_mul(self.mlp_hidden)?.checked_mul(d)?;
-        let router = if self.n_experts > 1 { self.n_experts.checked_mul(d)? } else { 0 };
-        let per_layer = qkv.checked_mul(d)?.checked_add(d.checked_mul(d)?)?
-            .checked_add(d.checked_mul(2)?)?.checked_add(experts)?.checked_add(router)?;
-        embedding.checked_add(self.n_layers.checked_mul(per_layer)?)?.checked_add(d)
+        let experts = self
+            .n_experts
+            .checked_mul(3)?
+            .checked_mul(self.mlp_hidden)?
+            .checked_mul(d)?;
+        let router = if self.n_experts > 1 {
+            self.n_experts.checked_mul(d)?
+        } else {
+            0
+        };
+        let per_layer = qkv
+            .checked_mul(d)?
+            .checked_add(d.checked_mul(d)?)?
+            .checked_add(d.checked_mul(2)?)?
+            .checked_add(experts)?
+            .checked_add(router)?;
+        embedding
+            .checked_add(self.n_layers.checked_mul(per_layer)?)?
+            .checked_add(d)
     }
 
     pub fn param_count(&self) -> usize {
-        self.checked_param_count().expect("model parameter count overflow")
+        self.checked_param_count()
+            .expect("model parameter count overflow")
     }
 
     pub fn attn_scale(&self) -> f32 {
@@ -70,17 +89,29 @@ impl ModelSpec {
 
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.d_model > 0 && self.n_layers > 0 && self.n_heads > 0 && self.n_kv_heads > 0
-                && self.head_dim > 0 && self.vocab_size > 0 && self.context_len > 0
-                && self.mlp_hidden > 0 && self.n_experts > 0,
+            self.d_model > 0
+                && self.n_layers > 0
+                && self.n_heads > 0
+                && self.n_kv_heads > 0
+                && self.head_dim > 0
+                && self.vocab_size > 0
+                && self.context_len > 0
+                && self.mlp_hidden > 0
+                && self.n_experts > 0,
             "dimensions must be positive"
         );
         ensure!(
             self.n_heads.checked_mul(self.head_dim) == Some(self.d_model),
             "n_heads*head_dim must equal d_model"
         );
-        ensure!(self.n_heads.is_multiple_of(self.n_kv_heads), "n_heads must be divisible by n_kv_heads");
-        ensure!(self.head_dim.is_multiple_of(2), "head_dim must be even for split-half rope");
+        ensure!(
+            self.n_heads.is_multiple_of(self.n_kv_heads),
+            "n_heads must be divisible by n_kv_heads"
+        );
+        ensure!(
+            self.head_dim.is_multiple_of(2),
+            "head_dim must be even for split-half rope"
+        );
         ensure!(
             self.experts_per_token > 0 && self.experts_per_token <= self.n_experts,
             "experts_per_token must be in 1..=n_experts"
@@ -89,18 +120,44 @@ impl ModelSpec {
             self.router_aux_loss_coef.is_finite() && self.router_aux_loss_coef >= 0.0,
             "router_aux_loss_coef must be finite and nonnegative"
         );
-        ensure!(self.qkv_fused, "only fused qkv is supported by spec/weights_format.md");
+        ensure!(
+            self.qkv_fused,
+            "only fused qkv is supported by spec/weights_format.md"
+        );
         ensure!(self.vocab_size <= 65536, "vocab must fit uint16 shards");
-        ensure!(self.rms_norm_eps.is_finite() && self.rms_norm_eps > 0.0, "rms_norm_eps must be finite and positive");
-        ensure!(self.rope_theta.is_finite() && self.rope_theta > 0.0, "rope_theta must be finite and positive");
-        ensure!(self.dropout.is_finite() && (0.0..1.0).contains(&self.dropout), "dropout must be in [0, 1)");
-        ensure!(self.init_std.is_finite() && self.init_std > 0.0, "init_std must be finite and positive");
-        ensure!(self.residual_scale_layers > 0, "residual_scale_layers must be positive");
+        ensure!(
+            self.rms_norm_eps.is_finite() && self.rms_norm_eps > 0.0,
+            "rms_norm_eps must be finite and positive"
+        );
+        ensure!(
+            self.rope_theta.is_finite() && self.rope_theta > 0.0,
+            "rope_theta must be finite and positive"
+        );
+        ensure!(
+            self.dropout.is_finite() && (0.0..1.0).contains(&self.dropout),
+            "dropout must be in [0, 1)"
+        );
+        ensure!(
+            self.init_std.is_finite() && self.init_std > 0.0,
+            "init_std must be finite and positive"
+        );
+        ensure!(
+            self.residual_scale_layers > 0,
+            "residual_scale_layers must be positive"
+        );
         ensure!(self.param_budget > 0, "param_budget must be positive");
-        ensure!(self.param_tolerance.is_finite() && self.param_tolerance >= 0.0, "param_tolerance must be finite and nonnegative");
-        let count = self.checked_param_count().context("model parameter count overflow")?;
+        ensure!(
+            self.param_tolerance.is_finite() && self.param_tolerance >= 0.0,
+            "param_tolerance must be finite and nonnegative"
+        );
+        let count = self
+            .checked_param_count()
+            .context("model parameter count overflow")?;
         let drift = (count as f64 - self.param_budget as f64).abs() / self.param_budget as f64;
-        ensure!(drift <= self.param_tolerance as f64, "param count drift {drift:.3} exceeds tolerance");
+        ensure!(
+            drift <= self.param_tolerance as f64,
+            "param count drift {drift:.3} exceeds tolerance"
+        );
         Ok(())
     }
 
@@ -120,7 +177,10 @@ impl ModelSpec {
             map.insert(prefix.clone() + "attn_proj.weight", vec![d, d]);
             map.insert(prefix.clone() + "mlp_norm.weight", vec![d]);
             if self.n_experts > 1 {
-                map.insert(prefix.clone() + "mlp_router.weight", vec![self.n_experts, d]);
+                map.insert(
+                    prefix.clone() + "mlp_router.weight",
+                    vec![self.n_experts, d],
+                );
             }
             for expert in 0..self.n_experts {
                 let mlp = if self.n_experts == 1 {
@@ -264,13 +324,23 @@ impl Weights {
     }
 
     pub fn output_head(&self) -> Result<&[f32]> {
-        self.tensor(if self.spec.tie_embeddings { "token_emb.weight" } else { "lm_head.weight" })
+        self.tensor(if self.spec.tie_embeddings {
+            "token_emb.weight"
+        } else {
+            "lm_head.weight"
+        })
     }
 }
 
 pub fn route_topk(logits: &[f32], top_k: usize) -> Result<Vec<(usize, f32)>> {
-    ensure!(top_k > 0 && top_k <= logits.len(), "top_k must be in 1..=number of experts");
-    ensure!(logits.iter().all(|value| value.is_finite()), "router logits must be finite");
+    ensure!(
+        top_k > 0 && top_k <= logits.len(),
+        "top_k must be in 1..=number of experts"
+    );
+    ensure!(
+        logits.iter().all(|value| value.is_finite()),
+        "router logits must be finite"
+    );
     let mut indices: Vec<usize> = (0..logits.len()).collect();
     indices.sort_by(|&a, &b| logits[b].partial_cmp(&logits[a]).unwrap());
     indices.truncate(top_k);
@@ -402,10 +472,12 @@ impl<'w> Engine<'w> {
     fn apply_rope(&mut self, spec: &ModelSpec, seq: usize, position: usize) -> Result<()> {
         let plane = seq * spec.head_dim;
         for head in 0..spec.n_heads {
-            self.rope.apply_rows(&mut self.q[head * plane..(head + 1) * plane], position)?;
+            self.rope
+                .apply_rows(&mut self.q[head * plane..(head + 1) * plane], position)?;
         }
         for head in 0..spec.n_kv_heads {
-            self.rope.apply_rows(&mut self.k[head * plane..(head + 1) * plane], position)?;
+            self.rope
+                .apply_rows(&mut self.k[head * plane..(head + 1) * plane], position)?;
         }
         Ok(())
     }
@@ -560,7 +632,12 @@ impl<'w> Engine<'w> {
 
     pub fn kv_cache_shape(&self) -> [usize; 4] {
         let spec = &self.weights.spec;
-        [spec.n_layers, spec.n_kv_heads, spec.context_len, spec.head_dim]
+        [
+            spec.n_layers,
+            spec.n_kv_heads,
+            spec.context_len,
+            spec.head_dim,
+        ]
     }
 
     fn check_sequence(&self, seq: usize) -> Result<usize> {
