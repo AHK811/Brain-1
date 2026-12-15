@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 import sys
-from pathlib import Path
 
 from brainlab.spec.config import repo_root
 from brainlab.util import configure_stdout
@@ -12,6 +11,7 @@ COMMANDS = {
     "prepare": ("brainlab.data.prepare", "main"),
     "train": ("brainlab.train.train", "main"),
     "export": ("brainlab.export.to_safetensors", "main"),
+    "distribute": ("brainlab.distribute", "main"),
     "ppl": ("brainlab.eval.perplexity", "main"),
     "leak": ("brainlab.data.leakage", "main"),
     "generate": ("brainlab.eval.generate", "main"),
@@ -24,7 +24,7 @@ def usage() -> int:
     print("brainlab <command> [args]\n")
     for name, (module, _) in sorted(COMMANDS.items()):
         print(f"  {name:9s} -> {module}")
-    print("\nrun `brainlab <command> --help` for options")
+    print("\nrun brainlab <command> --help for options")
     return 2
 
 

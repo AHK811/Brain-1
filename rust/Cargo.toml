@@ -1,11 +1,6 @@
 [workspace]
 resolver = "2"
-members = [
-  "crates/tokenizer",
-  "crates/datapack",
-  "crates/infer-cpu",
-  "crates/pyo3-bindings",
-]
+members = ["crates/tokenizer", "crates/datapack", "crates/infer-cpu", "crates/infer-gpu", "crates/pyo3-bindings"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,7 +17,10 @@ safetensors = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+toml = "0.8"
 pyo3 = { version = "0.22", features = ["abi3-py310", "extension-module", "anyhow"] }
+candle-core = "=0.11.1"
+candle-nn = "=0.11.1"
 brainlab-tokenizer = { path = "crates/tokenizer" }
 brainlab-datapack = { path = "crates/datapack" }
 brainlab-infer-cpu = { path = "crates/infer-cpu" }
