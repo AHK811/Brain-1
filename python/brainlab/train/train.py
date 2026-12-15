@@ -109,7 +109,11 @@ def validate_shard_tokenizers(
     tokenizer_meta: dict[str, object] | None,
 ) -> None:
     """Validate tokenizer provenance when packed shards carry the new metadata contract."""
-    entries = [shard.metadata.get("tokenizer") for shard in (*train_shards.shards, *val_shards.shards)]
+    shard_metadata = [shard.metadata for shard in (*train_shards.shards, *val_shards.shards)]
+    entries = [
+        entry.get("tokenizer") if isinstance(entry, dict) else None
+        for entry in shard_metadata
+    ]
     if not any(entry is not None for entry in entries):
         return  # Legacy shard manifests predate tokenizer provenance.
     if any(entry is None for entry in entries):
@@ -117,7 +121,11 @@ def validate_shard_tokenizers(
     fingerprints = {json.dumps(entry, sort_keys=True) for entry in entries}
     if len(fingerprints) != 1:
         raise SystemExit("train/validation shards were prepared with different tokenizers; repack both splits")
-    modes = {entry.get("training_mode", "standard") for entry in entries if isinstance(entry, dict)}
+    modes = {
+        entry.get("training_mode", "standard")
+        for entry in shard_metadata
+        if isinstance(entry, dict)
+    }
     if len(modes) != 1:
         raise SystemExit("train/validation shards use different training modes; repack both splits")
     training_mode = modes.pop()
