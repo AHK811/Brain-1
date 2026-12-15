@@ -38,10 +38,16 @@ def rust_module():
 
 
 def validate_tokenizer(
-    tokenizer: Tokenizer, vocab_size: int, tokenizer_dir: Path | None = None
+    tokenizer: Tokenizer,
+    vocab_size: int,
+    tokenizer_dir: Path | None = None,
+    *,
+    allow_smaller_for_smoke: bool = False,
 ) -> dict[str, object]:
-    """Require the tokenizer and model head to share the exact vocabulary contract."""
-    if tokenizer.vocab_size != vocab_size:
+    """Validate the tokenizer/model vocabulary contract, with a narrow smoke-only exception."""
+    if tokenizer.vocab_size != vocab_size and not (
+        allow_smaller_for_smoke and tokenizer.vocab_size < vocab_size
+    ):
         raise SystemExit(
             f"tokenizer vocab {tokenizer.vocab_size} != model vocab_size {vocab_size}; "
             "use the tokenizer trained for this model"
@@ -149,6 +155,7 @@ def prepare(
     doc_sep: str = "blank",
     tokenizer_corpus: Path | None = None,
     tokenizer_dir: Path | None = None,
+    smoke_mode: bool = False,
 ) -> dict[str, object]:
     started = time.time()
 
@@ -181,6 +188,7 @@ def prepare(
     manifest_metadata = {
         "data_format": "pretraining",
         "format_version": 1,
+        "training_mode": "synthetic_smoke" if smoke_mode else "standard",
         "tokenizer": tokenizer_meta,
     }
     out_dir = Path(out_dir)
@@ -217,6 +225,7 @@ def prepare(
         "seq_len": cfg.seq_len,
         "shard_tokens": cfg.shard_tokens,
         "engine": used_engine,
+        "training_mode": "synthetic_smoke" if smoke_mode else "standard",
         "tokenizer": tokenizer_meta,
         "seconds": round(time.time() - started, 3),
     }
@@ -259,7 +268,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         tokenizer = Tokenizer.load(args.tokenizer_dir)
     else:
         raise SystemExit("pass --tokenizer-dir DIR or --charlevel")
-    tokenizer_meta = validate_tokenizer(tokenizer, spec.vocab_size, args.tokenizer_dir)
+    smoke_mode = args.synthetic > 0 and tokenizer.vocab_size < spec.vocab_size
+    tokenizer_meta = validate_tokenizer(
+        tokenizer, spec.vocab_size, args.tokenizer_dir,
+        allow_smaller_for_smoke=smoke_mode,
+    )
 
     if args.synthetic:
         files = [(f"{index:06d}.txt", text) for index, text in enumerate(synthetic_docs(args.synthetic, seed=seed))]
@@ -274,10 +287,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     report = prepare(
         files, tokenizer, args.out, cfg, val_ratio, args.engine, args.doc_sep,
-        args.tokenizer_corpus, args.tokenizer_dir,
+        args.tokenizer_corpus, args.tokenizer_dir, smoke_mode,
     )
     report["tokenizer"] = tokenizer_meta
     report["tokenizer_vocab"] = tokenizer.vocab_size
+    report["training_mode"] = "synthetic_smoke" if smoke_mode else "standard"
     report["corpus_words"] = sum(len(text.split()) for _, text in files)
     (args.out / "prepare_report.json").parent.mkdir(parents=True, exist_ok=True)
     (args.out / "prepare_report.json").write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
