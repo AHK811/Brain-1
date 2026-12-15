@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from brainlab.data.corpus import documents_from_text, split_files, val_stride
 from brainlab.data.pack import PackConfig
-from brainlab.data.prepare import byte_tokenizer, prepare
+from brainlab.data.prepare import byte_tokenizer, encode_docs, prepare, validate_tokenizer
 
 WORDS = ["alpha beta gamma", "delta epsilon zeta", "eta theta iota", "kappa lambda mu"]
 
@@ -87,3 +88,54 @@ def test_prepare_accepts_a_tokenizer_trained_only_on_train_files(tmp_path: Path)
     assert report["val_fraction"] == 0.5
     assert report["doc_sep"] == "line"
     assert report["val_documents"] == 2 and report["train_documents"] == 2
+
+def test_model_tokenizer_vocabulary_must_match_exactly_outside_smoke_runs() -> None:
+    with pytest.raises(SystemExit, match=r"tokenizer vocab 258 != model vocab_size 32768"):
+        validate_tokenizer(byte_tokenizer(), 32768)
+    smoke_meta = validate_tokenizer(byte_tokenizer(), 32768, allow_smaller_for_smoke=True)
+    assert smoke_meta["vocab_size"] == 258
+
+
+def test_rust_encoder_never_uses_an_unverified_global_tokenizer(monkeypatch) -> None:
+    class UninitializedRustModule:
+        def encode_docs(self, _payload):
+            raise AssertionError("encoding must not run without tokenizer initialization")
+
+    monkeypatch.setattr("brainlab.data.prepare.rust_module", lambda: UninitializedRustModule())
+    tokenizer = byte_tokenizer()
+    encoded, backend = encode_docs(tokenizer, ["Brain-1"], engine="auto")
+    assert backend == "python"
+    assert encoded == [tokenizer.encode("Brain-1")]
+    with pytest.raises(SystemExit, match="--tokenizer-dir DIR"):
+        encode_docs(tokenizer, ["Brain-1"], engine="rust")
+
+
+def test_prepare_replaces_old_shards_and_records_tokenizer_provenance(tmp_path: Path) -> None:
+    tokenizer = byte_tokenizer()
+    cfg = PackConfig(seq_len=4, shard_tokens=8, eos_id=tokenizer.eos_id)
+    out = tmp_path / "packed"
+    large = [(f"file-{i}.txt", (WORDS[i] + " ") * 20) for i in range(4)]
+    first = prepare(large, tokenizer, out, cfg, 0.5, engine="python")
+    assert first["shards_train"] > 1
+    assert first["shards_val"] > 1
+
+    small = [(f"file-{i}.txt", "x") for i in range(4)]
+    second = prepare(small, tokenizer, out, cfg, 0.5, engine="python")
+    train_manifests = sorted((out / "train").glob("*.json"))
+    val_manifests = sorted((out / "val").glob("*.json"))
+    assert len(train_manifests) == second["shards_train"] == 1
+    assert len(val_manifests) == second["shards_val"] == 1
+    manifest = json.loads(train_manifests[0].read_text(encoding="utf-8"))
+    assert manifest["metadata"]["data_format"] == "pretraining"
+    assert manifest["metadata"]["tokenizer"]["vocab_size"] == tokenizer.vocab_size
+
+def test_smoke_mode_is_recorded_in_prepared_shards(tmp_path: Path) -> None:
+    tokenizer = byte_tokenizer()
+    cfg = PackConfig(seq_len=4, shard_tokens=8, eos_id=tokenizer.eos_id)
+    corpus = [(f"file-{i}.txt", "synthetic smoke sample " * 4) for i in range(4)]
+    prepare(corpus, tokenizer, tmp_path / "packed", cfg, 0.5, engine="python", smoke_mode=True)
+    manifest = json.loads(
+        next((tmp_path / "packed" / "train").glob("*.json")).read_text(encoding="utf-8")
+    )
+    assert manifest["metadata"]["training_mode"] == "synthetic_smoke"
+

@@ -102,6 +102,58 @@ def git_state() -> str:
     return rev + ("+dirty" if dirty else "")
 
 
+def validate_shard_tokenizers(
+    train_shards: TokenShards,
+    val_shards: TokenShards,
+    vocab_size: int,
+    tokenizer_meta: dict[str, object] | None,
+) -> None:
+    """Validate tokenizer provenance when packed shards carry the new metadata contract."""
+    shard_metadata = [shard.metadata for shard in (*train_shards.shards, *val_shards.shards)]
+    entries = [
+        entry.get("tokenizer") if isinstance(entry, dict) else None
+        for entry in shard_metadata
+    ]
+    if not any(entry is not None for entry in entries):
+        return  # Legacy shard manifests predate tokenizer provenance.
+    if any(entry is None for entry in entries):
+        raise SystemExit("train/validation shards mix recorded and missing tokenizer provenance; repack both splits")
+    fingerprints = {json.dumps(entry, sort_keys=True) for entry in entries}
+    if len(fingerprints) != 1:
+        raise SystemExit("train/validation shards were prepared with different tokenizers; repack both splits")
+    modes = {
+        entry.get("training_mode", "standard")
+        for entry in shard_metadata
+        if isinstance(entry, dict)
+    }
+    if len(modes) != 1:
+        raise SystemExit("train/validation shards use different training modes; repack both splits")
+    training_mode = modes.pop()
+    recorded = entries[0]
+    recorded_vocab = recorded.get("vocab_size") if isinstance(recorded, dict) else None
+    if training_mode == "synthetic_smoke":
+        if recorded_vocab is None or recorded_vocab > vocab_size:
+            raise SystemExit(
+                f"synthetic tokenizer vocab {recorded_vocab} exceeds model vocab_size {vocab_size}"
+            )
+        if tokenizer_meta is not None and recorded != tokenizer_meta:
+            raise SystemExit("the supplied tokenizer does not match the tokenizer used to prepare these shards")
+        return
+    if training_mode != "standard":
+        raise SystemExit(f"unsupported packed training mode {training_mode!r}")
+    if recorded_vocab != vocab_size:
+        raise SystemExit(
+            f"packed tokenizer vocab {recorded_vocab} != model vocab_size {vocab_size}; "
+            "prepare the dataset with the model's exact tokenizer"
+        )
+    if tokenizer_meta is None:
+        raise SystemExit(
+            "these shards contain tokenizer provenance; pass --tokenizer-dir DIR so training can verify it"
+        )
+    if recorded != tokenizer_meta:
+        raise SystemExit("the supplied tokenizer does not match the tokenizer used to prepare these shards")
+
+
 def resume_cursor(batches_done: int, batches_per_epoch: int) -> tuple[int, int]:
     if batches_done < 0 or batches_per_epoch < 1:
         raise ValueError(f"cannot place batch {batches_done} in an epoch of {batches_per_epoch}")
@@ -218,8 +270,19 @@ def train(argv: Sequence[str] | None = None) -> int:
     val_shards = TokenShards(args.val_dir, seq_len)
     objective = ObjectiveConfig.from_config(dict(raw.get("objective", {})))
     tokenizer = Tokenizer.load(args.tokenizer_dir) if args.tokenizer_dir is not None else None
-    if tokenizer is not None and tokenizer.vocab_size > spec.vocab_size:
-        raise SystemExit(f"tokenizer has {tokenizer.vocab_size} tokens but the model head has {spec.vocab_size}")
+    tokenizer_meta = tokenizer_provenance(tokenizer) if tokenizer is not None else None
+    validate_shard_tokenizers(train_shards, val_shards, spec.vocab_size, tokenizer_meta)
+    synthetic_smoke = all(
+        shard.metadata.get("training_mode") == "synthetic_smoke"
+        for shard in (*train_shards.shards, *val_shards.shards)
+    )
+    if tokenizer is not None and tokenizer.vocab_size != spec.vocab_size and not (
+        synthetic_smoke and tokenizer.vocab_size < spec.vocab_size
+    ):
+        raise SystemExit(
+            f"tokenizer vocab {tokenizer.vocab_size} != model vocab_size {spec.vocab_size}; "
+            "training requires the exact tokenizer vocabulary used by the model outside synthetic smoke runs"
+        )
     train_view = ObjectiveShards(train_shards, objective, tokenizer)
     val_view = ObjectiveShards(val_shards, objective, tokenizer)
     if len(train_view) < micro_batch:

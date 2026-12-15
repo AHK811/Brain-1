@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from brainlab.train.train import divergence_reason
+from brainlab.train.train import divergence_reason, validate_shard_tokenizers
 
 CALM = dict(
     mean_loss=4.2,
@@ -59,3 +61,48 @@ def test_the_zero_gradient_collapse_that_looks_healthy_is_caught() -> None:
 def test_amp_is_required_for_the_scale_floor_but_not_for_the_rest() -> None:
     assert held_out(amp_enabled=False, scale=0.001) == ""
     assert "collapsed" in held_out(amp_enabled=True, scale=0.001)
+
+def test_training_rejects_packed_data_from_a_different_tokenizer() -> None:
+    matching = {"sha256": "a" * 64, "vocab_size": 320, "special_tokens": {}}
+    other = {"sha256": "b" * 64, "vocab_size": 320, "special_tokens": {}}
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": matching})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": matching})])
+    validate_shard_tokenizers(train, val, 320, matching)
+    val.shards[0].metadata["tokenizer"] = other
+    with pytest.raises(SystemExit, match="different tokenizers"):
+        validate_shard_tokenizers(train, val, 320, other)
+
+
+def test_training_rejects_packed_data_with_a_wrong_vocabulary_size() -> None:
+    recorded = {"sha256": "a" * 64, "vocab_size": 258, "special_tokens": {}}
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    with pytest.raises(SystemExit, match=r"packed tokenizer vocab 258 != model vocab_size 320"):
+        validate_shard_tokenizers(train, val, 320, recorded)
+
+
+def test_training_rejects_mixed_legacy_and_fingerprinted_shards() -> None:
+    recorded = {"sha256": "a" * 64, "vocab_size": 320, "special_tokens": {}}
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={})])
+    with pytest.raises(SystemExit, match="missing tokenizer provenance"):
+        validate_shard_tokenizers(train, val, 320, recorded)
+
+def test_provenance_aware_training_requires_the_tokenizer_files() -> None:
+    recorded = {"sha256": "a" * 64, "vocab_size": 320, "special_tokens": {}}
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": recorded})])
+    with pytest.raises(SystemExit, match="pass --tokenizer-dir DIR"):
+        validate_shard_tokenizers(train, val, 320, None)
+
+def test_training_allows_smaller_vocabulary_only_for_explicit_smoke_data() -> None:
+    smoke = {
+        "sha256": "a" * 64,
+        "vocab_size": 258,
+        "special_tokens": {},
+    }
+    train = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": smoke, "training_mode": "synthetic_smoke"})])
+    val = SimpleNamespace(shards=[SimpleNamespace(metadata={"tokenizer": smoke, "training_mode": "synthetic_smoke"})])
+    validate_shard_tokenizers(train, val, 320, None)
+    validate_shard_tokenizers(train, val, 320, smoke)
+

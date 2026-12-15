@@ -34,11 +34,20 @@ pub fn attention_causal_gqa(
         batch > 0 && heads > 0 && kv_heads > 0 && seq > 0 && head_dim > 0,
         "attention dimensions must be positive"
     );
-    ensure!(heads.is_multiple_of(kv_heads), "query heads must be divisible by KV heads");
+    ensure!(
+        heads.is_multiple_of(kv_heads),
+        "query heads must be divisible by KV heads"
+    );
     let total = batch * heads * seq * head_dim;
     let kv_total = batch * kv_heads * seq * head_dim;
-    ensure!(q.len() == total && out.len() == total, "query/output must be {total} floats");
-    ensure!(k.len() == kv_total && v.len() == kv_total, "key/value must be {kv_total} floats");
+    ensure!(
+        q.len() == total && out.len() == total,
+        "query/output must be {total} floats"
+    );
+    ensure!(
+        k.len() == kv_total && v.len() == kv_total,
+        "key/value must be {kv_total} floats"
+    );
     let group = heads / kv_heads;
     let plane_stride = head_dim * seq;
     out.par_chunks_mut(plane_stride)
@@ -147,7 +156,9 @@ pub fn attention_cache(
     head_dim: usize,
     scale: f32,
 ) -> Result<()> {
-    attention_cache_gqa(query, keys, values, out, heads, heads, len, capacity, head_dim, scale)
+    attention_cache_gqa(
+        query, keys, values, out, heads, heads, len, capacity, head_dim, scale,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -163,8 +174,14 @@ pub fn attention_cache_gqa(
     head_dim: usize,
     scale: f32,
 ) -> Result<()> {
-    ensure!(heads > 0 && kv_heads > 0 && head_dim > 0, "attention dimensions must be positive");
-    ensure!(heads.is_multiple_of(kv_heads), "query heads must be divisible by KV heads");
+    ensure!(
+        heads > 0 && kv_heads > 0 && head_dim > 0,
+        "attention dimensions must be positive"
+    );
+    ensure!(
+        heads.is_multiple_of(kv_heads),
+        "query heads must be divisible by KV heads"
+    );
     let group = heads / kv_heads;
     let plane_stride = capacity * head_dim;
     ensure!(

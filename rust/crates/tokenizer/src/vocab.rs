@@ -65,9 +65,19 @@ impl Vocab {
             special_count == Some(2) || special_count == Some(SPECIAL_TOKEN_COUNT),
             "vocab must contain bytes, ranked merges, then the complete special suffix"
         );
-        let skip = if special_count == Some(2) { CONTROL_TOKENS.len() } else { 0 };
-        for (token, label) in tokens[special_start..].iter().zip(special_labels().skip(skip)) {
-            ensure!(token == label.as_bytes(), "special tokens are missing or out of order");
+        let skip = if special_count == Some(2) {
+            CONTROL_TOKENS.len()
+        } else {
+            0
+        };
+        for (token, label) in tokens[special_start..]
+            .iter()
+            .zip(special_labels().skip(skip))
+        {
+            ensure!(
+                token == label.as_bytes(),
+                "special tokens are missing or out of order"
+            );
         }
         for (index, token) in tokens[..BYTE_TOKENS].iter().enumerate() {
             if token.as_slice() != [index as u8] {
@@ -84,10 +94,15 @@ impl Vocab {
             let token = &tokens[token_id];
             let mut combined = tokens[left as usize].clone();
             combined.extend_from_slice(&tokens[right as usize]);
-            ensure!(*token == combined, "merge {rank} bytes disagree with its children");
+            ensure!(
+                *token == combined,
+                "merge {rank} bytes disagree with its children"
+            );
             ensure!(
                 token.len() <= MAX_WORD_BYTES
-                    && !special_labels().any(|label| token.windows(label.len()).any(|part| part == label.as_bytes())),
+                    && !special_labels().any(|label| token
+                        .windows(label.len())
+                        .any(|part| part == label.as_bytes())),
                 "merge {rank} is too long or contains protected bytes"
             );
             ensure!(seen.insert(token), "duplicate merge {rank}");
@@ -117,13 +132,21 @@ impl Vocab {
     }
 
     pub fn special_id(&self, text: &str) -> Option<u32> {
-        let skip = if self.format_version() == 1 { CONTROL_TOKENS.len() } else { 0 };
-        special_labels().skip(skip).position(|label| label == text)
+        let skip = if self.format_version() == 1 {
+            CONTROL_TOKENS.len()
+        } else {
+            0
+        };
+        special_labels()
+            .skip(skip)
+            .position(|label| label == text)
             .map(|index| (BYTE_TOKENS + self.merges.len() + index) as u32)
     }
 
     pub fn special_tokens(&self) -> HashMap<&'static str, u32> {
-        special_labels().filter_map(|label| self.special_id(label).map(|id| (label, id))).collect()
+        special_labels()
+            .filter_map(|label| self.special_id(label).map(|id| (label, id)))
+            .collect()
     }
 
     pub fn encode_chunk(&self, chunk: &[u8]) -> Vec<u32> {
@@ -261,7 +284,10 @@ impl Vocab {
             ));
             offset += 8;
         }
-        ensure!(offset + 8 <= raw.len(), "tokenizer.bin truncated in special ids");
+        ensure!(
+            offset + 8 <= raw.len(),
+            "tokenizer.bin truncated in special ids"
+        );
         ensure!(offset + 8 == raw.len(), "trailing bytes after special ids");
         let eos_id = u32::from_le_bytes(raw[offset..offset + 4].try_into()?);
         let pad_id = u32::from_le_bytes(raw[offset + 4..offset + 8].try_into()?);
@@ -295,7 +321,10 @@ impl Vocab {
             parsed.len() == size,
             "vocab.json ids are not contiguous 0..{size}"
         );
-        ensure!(parsed.values().collect::<HashSet<_>>().len() == size, "duplicate token ids");
+        ensure!(
+            parsed.values().collect::<HashSet<_>>().len() == size,
+            "duplicate token ids"
+        );
         let mut tokens: Vec<Vec<u8>> = vec![Vec::new(); size];
         for (key, id) in &parsed {
             tokens[*id as usize] = latin1_bytes(key)?;
@@ -315,13 +344,20 @@ impl Vocab {
             let left = parts.next().context("bad merges.txt line")?;
             let right = parts.next().context("bad merges.txt line")?;
             ensure!(
-                parts.next().is_none() && left.bytes().chain(right.bytes()).all(|byte| byte.is_ascii_digit()),
+                parts.next().is_none()
+                    && left
+                        .bytes()
+                        .chain(right.bytes())
+                        .all(|byte| byte.is_ascii_digit()),
                 "merge ids must be two unsigned decimal integers"
             );
             merges.push((left.parse()?, right.parse()?));
         }
         let vocab = Self::new(tokens, merges)?;
-        ensure!(vocab.format_version() == version, "version does not match special token layout");
+        ensure!(
+            vocab.format_version() == version,
+            "version does not match special token layout"
+        );
         Ok(vocab)
     }
 

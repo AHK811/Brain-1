@@ -106,6 +106,11 @@ class ObjectiveShards:
         self.spans: ThoughtSpans | None = None
         self.tokenizer = tokenizer_provenance(tokenizer) if tokenizer is not None else None
         metadata = [shard.metadata for shard in shards.shards]
+        if self.tokenizer is not None:
+            for entry in metadata:
+                recorded = entry.get("tokenizer")
+                if recorded is not None and recorded != self.tokenizer:
+                    raise ValueError("shard tokenizer differs from the requested tokenizer")
         formats = {entry.get("data_format", "pretraining") for entry in metadata}
         if len(formats) != 1:
             raise ValueError("cannot mix chat_sft and pretraining shards")
